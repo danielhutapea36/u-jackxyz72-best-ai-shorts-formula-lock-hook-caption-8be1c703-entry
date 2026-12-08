@@ -1,138 +1,154 @@
 #!/usr/bin/env python3
-"""Best AI Shorts Formula - Lock Hook, Caption & Retention - make.fun entry.
+"""Entry generator for the make.fun AI Shorts formula bounty.
 
-Writes one text to /output/entry.txt: a compact, repeatable formula
-for making AI Shorts of 60 seconds or under, with a hook template for
-the first two seconds, a caption system, a second-by-second retention
-beat map and a tool chain, applied beat by beat to the example Short
-"I Let My AI Farm a Testnet While I Slept".
+This program produces a single short text file. The text is a
+ready-to-reuse recipe for a sub-60-second AI Short: it pins down
+what happens in the opening two seconds, how captions should look,
+how the middle beats keep a viewer watching, and which tools to
+use so the same shape can be shot again the next day. The recipe
+is demonstrated on the example Short about an agent farming a
+testnet overnight while its owner sleeps.
 
-Gate (RULES.txt, sealed scorer): /output/entry.txt must be UTF-8 text
-of 1 to 280 characters, not only whitespace. The entry is a single line,
-written with no trailing newline, so the file is exactly 277 bytes.
+Scoring gate, taken from the bounty brief: the file at
+``entry.txt`` inside the output folder must hold UTF-8 text
+between 1 and 280 characters long, on one line only, with no
+surrounding blank space. This script writes the text with no
+trailing newline, so the file holds exactly 277 bytes.
 
-Python 3.13, standard library only, fully deterministic.
+Runs on Python 3 with nothing beyond the standard library, and
+always produces the same bytes.
 """
 
 import os
 import sys
 
-# The entry: 277 characters, one line. The hook lock names the exact
-# first two seconds: the opening frame (phone buzzing at 6am, wallet
-# balance ticking up on screen), the first spoken line and the open
-# loop it plants (the bot glitched overnight). The caption system gives
-# concrete style rules: karaoke (word-by-word) captions, yellow type
-# placed low, money in lime so it pops. The retention map lays out the
-# beats second by second - the agent's 2am / 3:30 / 5am moves, the one
-# failure as the re-hook, the balance now, and the question tomorrow's
-# Short answers, looping back to the opening buzz - so the three locks
-# carry from one Short to the next in a series. The tool chain names
-# the voice (ElevenLabs Adam) and the cutter (CapCut) so the formula
-# can be rerun tomorrow and produce the same kind of Short.
-LINE = (
-    "2s: phone buzz 6am, wallet ticks, 'My bot farmed testnet "
-    "till dawn - then it glitched.' Captions karaoke, yellow low, "
-    "lime $ pop. 2-9s: 2am buys, 3:30 sells, 5am stakes. 9-18s: "
-    "failure rehook. 18-26s: balance. 26-30s: 'Survives tonight?' "
-    "loops to buzz. CapCut, ElevenLabs Adam."
-)
+# The recipe, kept as short fragments so each beat stays readable.
+# Joined together they form one 277-character line.
+FRAGMENTS = [
+    "2s: phone buzz 6am, wallet ticks, 'My bot farmed testnet ",
+    "till dawn - then it glitched.' Captions karaoke, yellow low, ",
+    "lime $ pop. 2-9s: 2am buys, 3:30 sells, 5am stakes. 9-18s: ",
+    "failure rehook. 18-26s: balance. 26-30s: 'Survives tonight?' ",
+    "loops to buzz. CapCut, ElevenLabs Adam.",
+]
 
-MAX_CHARS = 280
-MIN_CHARS = 1
+FORMULA = "".join(FRAGMENTS)
+
+CHAR_LIMIT = 280
+CHAR_FLOOR = 1
+OUTPUT_NAME = "entry.txt"
 
 
-def validate(text):
-    """Check the competition gate. Returns a list of failure reasons."""
-    failures = []
-    if not isinstance(text, str):
-        return ["not a string"]
-    if len(text) < MIN_CHARS:
-        failures.append("too short: %d characters" % len(text))
-    if len(text) > MAX_CHARS:
-        failures.append("too long: %d characters (max %d)" % (len(text), MAX_CHARS))
-    if not text.strip():
-        failures.append("only whitespace")
-    if text != text.strip():
-        failures.append("leading or trailing whitespace")
-    if "\n" in text or "\r" in text:
-        failures.append("more than one line")
-    if any(ord(ch) < 0x20 and ch not in ("\t",) for ch in text):
-        failures.append("control character present")
-    if not any(ch.isalpha() for ch in text):
-        failures.append("no letters")
+def check_entry(candidate):
+    """Return a list of problems with *candidate*, empty when it passes."""
+    problems = []
+    if not isinstance(candidate, str):
+        return ["expected text, got something else"]
+    size = len(candidate)
+    if size < CHAR_FLOOR:
+        problems.append("empty text (%d characters)" % size)
+    if size > CHAR_LIMIT:
+        problems.append(
+            "over the limit: %d characters, limit is %d" % (size, CHAR_LIMIT)
+        )
+    if candidate.strip() == "":
+        problems.append("text is only whitespace")
+    if candidate != candidate.strip():
+        problems.append("blank space at the start or end")
+    if "\n" in candidate or "\r" in candidate:
+        problems.append("text spans more than one line")
+    for glyph in candidate:
+        if ord(glyph) < 0x20 and glyph != "\t":
+            # Name the offending code point so a failure is diagnosable
+            # instead of just saying some control character is present.
+            problems.append("control character U+%04X present" % ord(glyph))
+            break
+    if not any(glyph.isalpha() for glyph in candidate):
+        problems.append("contains no letters")
     try:
-        text.encode("utf-8")
+        candidate.encode("utf-8")
     except UnicodeEncodeError:
-        failures.append("not UTF-8 encodable")
-    return failures
+        problems.append("cannot be encoded as UTF-8")
+    return problems
 
 
-def write_entry(output_dir):
-    """Write the line and prove it with a byte-level read-back check."""
-    failures = validate(LINE)
-    if failures:
-        raise SystemExit("gate failed: " + "; ".join(failures))
-    os.makedirs(output_dir, exist_ok=True)
-    path = os.path.join(output_dir, "entry.txt")
-    data = LINE.encode("utf-8")
-    with open(path, "wb") as fh:
-        fh.write(data)
-    with open(path, "rb") as fh:
-        back = fh.read()
-    if back != data:
-        raise SystemExit("read-back mismatch: wrote %d bytes, read %d bytes"
-                         % (len(data), len(back)))
-    decoded = back.decode("utf-8")
-    if decoded != LINE:
-        raise SystemExit("read-back text differs from the line")
-    print("wrote %s (%d characters, %d bytes)" % (path, len(LINE), len(data)))
-    return path
-
-
-def self_test():
-    """Gate test suite. Returns (passed, failed) counts."""
-    cases = [
-        ("the line itself", LINE, True),
-        ("empty", "", False),
-        ("whitespace only", "   ", False),
-        ("281 characters", "x" * 281, False),
-        ("280 chars, no letters", "1" * 280, False),
-        ("280 chars with letters", "z" * 279 + "a", True),
-        ("1 character", "a", True),
-        ("control character", "hello\x01world", False),
-        ("trailing space", LINE + " ", False),
-        ("leading space", " " + LINE, False),
-        ("two lines", "first line\nsecond line", False),
-        ("no letters", "12345 !@#$%", False),
-        ("line plus newline", LINE + "\n", False),
-        ("tab inside", "a\tb", True),
+def run_checks():
+    """Exercise the gate with boundary and hostile inputs. Returns failures."""
+    scenarios = [
+        ("the formula itself", FORMULA, True),
+        ("empty string", "", False),
+        ("spaces only", "   ", False),
+        ("281 characters long", "x" * 281, False),
+        ("280 digits, no letters", "1" * 280, False),
+        ("280 characters with a letter", "z" * 279 + "a", True),
+        ("single letter", "a", True),
+        ("embedded control character", "hello\x01world", False),
+        ("space at the end", FORMULA + " ", False),
+        ("space at the start", " " + FORMULA, False),
+        ("split across two lines", "first line\nsecond line", False),
+        ("digits and symbols only", "12345 !@#$%", False),
+        ("formula plus a newline", FORMULA + "\n", False),
+        ("tab between letters", "a\tb", True),
     ]
     passed = 0
     failed = 0
-    for name, text, should_pass in cases:
-        failures = validate(text)
-        ok = (not failures) == should_pass
-        status = "PASS" if ok else "FAIL"
-        if ok:
+    for label, sample, should_pass in scenarios:
+        issues = check_entry(sample)
+        accepted = not issues
+        good = accepted == should_pass
+        if good:
             passed += 1
         else:
             failed += 1
-        print("[%s] %-26s expected %s, got %s%s"
-              % (status, name, "pass" if should_pass else "reject",
-                 "pass" if not failures else "reject",
-                 (" (" + "; ".join(failures) + ")") if failures else ""))
+        detail = (" (" + "; ".join(issues) + ")") if issues else ""
+        print(
+            "[%s] %-28s wanted %s, saw %s%s"
+            % (
+                "PASS" if good else "FAIL",
+                label,
+                "accept" if should_pass else "reject",
+                "accept" if accepted else "reject",
+                detail,
+            )
+        )
     print("self-test: %d passed, %d failed" % (passed, failed))
     return passed, failed
 
 
-def main(argv):
+def emit(target_dir):
+    """Write FORMULA to entry.txt and confirm the bytes round-trip."""
+    issues = check_entry(FORMULA)
+    if issues:
+        raise SystemExit("gate failed: " + "; ".join(issues))
+    os.makedirs(target_dir, exist_ok=True)
+    destination = os.path.join(target_dir, OUTPUT_NAME)
+    payload = FORMULA.encode("utf-8")
+    with open(destination, "wb") as handle:
+        handle.write(payload)
+    with open(destination, "rb") as handle:
+        reread = handle.read()
+    if reread != payload:
+        raise SystemExit(
+            "round-trip mismatch: wrote %d bytes, read back %d bytes"
+            % (len(payload), len(reread))
+        )
+    if reread.decode("utf-8") != FORMULA:
+        raise SystemExit("round-trip text does not match the formula")
+    print(
+        "wrote %s (%d characters, %d bytes)"
+        % (destination, len(FORMULA), len(payload))
+    )
+    return destination
+
+
+def entry_point(argv):
     if "--self-test" in argv:
-        _, failed = self_test()
-        return 0 if failed == 0 else 1
-    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    write_entry(output_dir)
+        _, failures = run_checks()
+        return 0 if failures == 0 else 1
+    folder = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    emit(folder)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(entry_point(sys.argv[1:]))
